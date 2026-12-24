@@ -95,12 +95,12 @@ const ROOMS = [
 // scroll length of each part, in screen heights. from→to is the position in the story:
 // 0 aerial · 1 front of the house · 2 roofs lifted · 3 top view
 const PARTS = [
-  { id:'arrive',  len:3.0, from:0, to:1 },
-  { id:'open',    len:3.0, from:1, to:2 },
-  { id:'rise',    len:2.4, from:2, to:3 },
-  { id:'explore', len:1.2, from:3, to:3 },
-  { id:'close',   len:4.5, from:3, to:0 },
-  { id:'end',     len:0.6, from:0, to:0 }
+  { id:'arrive',  len:2.6, from:0, to:1 },
+  { id:'open',    len:2.6, from:1, to:2 },
+  { id:'rise',    len:2.05, from:2, to:3 },
+  { id:'explore', len:1.05, from:3, to:3 },
+  { id:'close',   len:3.85, from:3, to:0 },
+  { id:'end',     len:0.55, from:0, to:0 }
 ];
 const $ = s => document.querySelector(s);
 const cv = $('#cv'), ctx = cv.getContext('2d'), world = $('#world'), board = $('#board');
@@ -114,9 +114,9 @@ const sizeTrack = () => $('#track').style.height = (total+1)*innerHeight + 'px';
 // The flight is a folder of stills. Files are fetched up front; only frames near the
 // current one stay decoded, and decoding happens off the main thread.
 const SMALL = matchMedia('(max-width:800px)').matches;
-const SEQ = [['tour',391]].map(([dir,n]) => ({ dir, n, blobs:Array(n), bmp:new Map(), busy:new Set() }));
+const SEQ = [['tour',538]].map(([dir,n]) => ({ dir, n, blobs:Array(n), bmp:new Map(), busy:new Set() }));
 let dirty = true, loaded = 0, nowFrame = 0;
-const url = (q,i) => `assets/seq${SMALL?'-m':''}/${q.dir}/${String(i+1).padStart(3,'0')}.jpg?v=3`;
+const url = (q,i) => `assets/seq${SMALL?'-m':''}/${q.dir}/${String(i+1).padStart(3,'0')}.jpg?v=4`;
 async function fetchAll(){
   const jobs = [];
   SEQ.forEach(q => { for(let i=0;i<q.n;i++) jobs.push({ q, i, coarse: i%4===0 || i===q.n-1 }); });
@@ -177,10 +177,13 @@ function boxFor(st){
   return [(W-bw)/2, H*(.40 + .02*m) - bh/2, bw, bh];
 }
 const grow = ([x,y,w,h], k) => [x - w*(k-1)/2, y - h*(k-1)/2, w*k, h*k];
+// story position (0..3) to picture number, so the camera keeps a steadier pace
+const PACE = [0.0,14.6,26.4,36.4,45.3,53.6,61.2,68.6,75.9,83.0,90.0,97.1,104.4,111.9,119.9,128.4,137.4,147.8,161.5,176.3,191.0,200.0,209.7,218.1,226.7,234.9,242.9,250.3,257.8,264.8,271.9,279.0,286.3,294.1,301.7,309.4,317.6,325.6,333.3,341.6,351.0,361.0,370.3,378.4,385.6,392.9,400.3,407.7,415.1,423.2,431.6,439.9,448.2,456.9,466.1,476.4,487.3,498.5,509.9,522.5,537.0];
+const frameAt = st => { const u = clamp(st/3)*(PACE.length-1), i = Math.min(PACE.length-2, Math.floor(u)); return PACE[i] + (PACE[i+1]-PACE[i])*(u-i); };
 // draw the story at position st: the three camera moves are one run of pictures
 function scene(st){
   rect = boxFor(st);
-  const q = SEQ[0], f = clamp(st/3)*(q.n-1);
+  const q = SEQ[0], f = frameAt(st);
   nowFrame = Math.round(f);
   ctx.save(); ctx.beginPath(); ctx.rect(...rect); ctx.clip();
   const sharp = clamp((st-2.94)/.06);       // end on the full-quality top view
@@ -214,7 +217,7 @@ function frame(now){
   const dt = Math.min(100, now - before); before = now;
   // glide toward the scroll position instead of jumping with every wheel step
   const want = scrollY / innerHeight;
-  pos += (want - pos) * (1 - Math.exp(-dt/140));
+  pos += (want - pos) * (1 - Math.exp(-dt/170));
   if(Math.abs(want - pos) < .0008) pos = want;
   if(pos !== drawnPos || dirty){ drawnPos = pos; dirty = false; render(); }
   requestAnimationFrame(frame);
