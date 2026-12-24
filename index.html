@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AK Farmhouse</title>
+<style>
+  :root{--bg:#14110e;--ink:#f4efe6;--dim:#cbbfae;--accent:#e0a458;--serif:Didot,"Bodoni 72",Georgia,serif}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{background:var(--bg)}
+  body{color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
+  body.locked{overflow:hidden}
+  h1,h2,h3{font-family:var(--serif);font-weight:400;line-height:1.1}
+  button{font:inherit;cursor:pointer}
+  #stage{position:fixed;inset:0;overflow:hidden;background:var(--bg)}
+  /* the whole scene zooms toward a room, then blurs behind its card */
+  #world{position:absolute;inset:0;transition:transform .75s cubic-bezier(.6,0,.2,1),filter .5s ease .15s}
+  #world.zoom{filter:blur(16px) brightness(.55)}
+  #cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #board{position:absolute;visibility:hidden}
+  .spot{position:absolute;transform:translate(-50%,-50%);width:54px;height:54px;border:0;background:none;color:#fff}
+  .spot i{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;border-radius:50%;background:#fff;box-shadow:0 0 0 0 rgba(255,255,255,.7),0 1px 6px #000;animation:ping 2.2s infinite}
+  .spot span{position:absolute;left:50%;bottom:44px;transform:translate(-50%,6px);white-space:nowrap;background:rgba(18,24,20,.92);border:1px solid rgba(255,255,255,.18);padding:7px 14px;border-radius:8px;font:400 15px var(--serif);opacity:0;pointer-events:none;transition:.2s}
+  .spot:hover span,.spot:focus-visible span{opacity:1;transform:translate(-50%,0)}
+  @keyframes ping{70%,100%{box-shadow:0 0 0 16px rgba(255,255,255,0),0 1px 6px #000}}
+  #title{position:absolute;left:0;right:0;top:36%;text-align:center;text-shadow:0 2px 24px rgba(0,0,0,.75);pointer-events:none}
+  #title small{display:block;letter-spacing:.34em;text-transform:uppercase;font-size:12px;margin-top:14px}
+  #title h1{font-size:clamp(40px,7vw,104px);letter-spacing:.04em}
+  #hint{position:absolute;left:0;right:0;bottom:max(22px,env(safe-area-inset-bottom));text-align:center;letter-spacing:.24em;text-transform:uppercase;font-size:11px;text-shadow:0 1px 10px #000;pointer-events:none}
+  #chips{display:none}
+  body.locked #chips,body.locked #hint{visibility:hidden!important}
+  #top{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:16px max(3vw,14px);pointer-events:none}
+  #top b{font-family:var(--serif);font-weight:400;font-size:19px;text-shadow:0 1px 10px #000}
+  #top button{pointer-events:auto;background:rgba(244,239,230,.94);color:#1b140c;border:0;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600}
+  /* room card */
+  #view{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:opacity .35s,visibility .35s}
+  #view.on{opacity:1;visibility:visible;transition-delay:.4s}
+  #card{width:min(880px,92vw,calc((100vh - 250px)*16/9 + 2px));min-width:min(320px,92vw);background:rgba(16,22,18,.94);border:1px solid rgba(255,255,255,.14);border-radius:14px;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.6);transform:scale(.93);transition:transform .45s cubic-bezier(.2,.7,.2,1)}
+  #view.on #card{transform:none;transition-delay:.4s}
+  #pan{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;cursor:grab;touch-action:pan-y}
+  #pan.drag{cursor:grabbing}
+  #pan img{position:absolute;top:0;left:0;max-width:none;user-select:none;-webkit-user-drag:none}
+  #close{position:absolute;top:12px;right:12px;z-index:2;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff}
+  #info{padding:14px 20px 18px}
+  #info small{color:var(--accent);letter-spacing:.22em;text-transform:uppercase;font-size:11px}
+  #info h3{font-size:clamp(22px,2.6vw,32px);margin:4px 0 2px}
+  #info p{color:var(--dim);font-size:13px}
+  #tabs{display:flex;gap:6px;overflow-x:auto;margin-top:12px;padding-bottom:2px}
+  #tabs button{border:1px solid rgba(255,255,255,.2);background:none;color:var(--ink);border-radius:7px;padding:6px 12px;font-size:13px;white-space:nowrap}
+  #tabs button.cur{background:var(--ink);color:#1b140c;border-color:var(--ink)}
+  @media (max-aspect-ratio:1/1){
+    #chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;position:absolute;left:14px;right:14px;top:68%}
+    #chips button{border:1px solid rgba(255,255,255,.3);background:rgba(20,17,14,.75);color:var(--ink);border-radius:8px;padding:9px 14px}
+    .spot{width:28px;height:28px}
+    .spot i{width:9px;height:9px;margin:-4.5px}
+    .spot span{display:none}
+    #title{top:auto;bottom:14vh}
+  }
+  @media (prefers-reduced-motion:reduce){#world,#card,#view{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="world">
+    <canvas id="cv" aria-label="AK Farmhouse" role="img"></canvas>
+    <div id="board"></div>
+  </div>
+  <div id="title"><h1>AK Farmhouse</h1><small>9,774 sq ft</small></div>
+  <div id="chips"></div>
+  <div id="hint"></div>
+</div>
+<header id="top"><b></b><button id="explore">Explore rooms</button></header>
+<div id="view" role="dialog" aria-modal="true" aria-labelledby="vname">
+  <div id="card">
+    <div id="pan"><img alt=""><button id="close" aria-label="Close">✕</button></div>
+    <div id="info"><small id="veye"></small><h3 id="vname"></h3><p id="vtext"></p><nav id="tabs"></nav></div>
+  </div>
+</div>
+<div id="track"></div>
+
+<script>
+const TOP = 'assets/topview.jpg?v=4';   // the house seen from above, roof off
+// spot: position on the top view, in %
+const ROOMS = [
+  { name:'Living room',    src:'assets/s3.jpg',            spot:[49.9,33.9], eye:'Double height', text:'40′ × 30′3″, glass on to the deck and the pool.' },
+  { name:'Master bedroom', src:'assets/rooms/master.jpg',  spot:[22.6,42.1], eye:'West wing',     text:'20′ × 22′ with its own covered deck.' },
+  { name:'Guest bedroom',  src:'assets/rooms/guest.jpg',   spot:[22.6,21.9], eye:'West wing',     text:'20′ × 16′6″, facing the arrival side.' },
+  { name:'Home theatre',   src:'assets/rooms/theatre.jpg', spot:[34.3,33.5], eye:'West wing',     text:'20′ × 23′6″ for film nights.' },
+  { name:'Games lounge',   src:'assets/rooms/gaming.jpg',  spot:[31.2,49.4], eye:'West wing',     text:'29′6″ × 18′ with pool table and table tennis.' },
+  { name:'Dining',         src:'assets/rooms/dining.jpg',  spot:[68.4,49.4], eye:'East wing',     text:'29′6″ × 18′ looking toward the pool.' },
+  { name:'Kitchen',        src:'assets/rooms/kitchen.jpg', spot:[76.8,42.1], eye:'East wing',     text:'20′ × 22′ with utility and storage beside it.' },
+  { name:'Pool deck',      src:'assets/s4.jpg',            spot:[50.2,90.1],   eye:'South side',    text:'32 m × 12 m infinity pool, gazebo and fire pit.' }
+];
+// scroll length of each part, in screen heights. from→to is the position in the story:
+// 0 aerial · 1 front of the house · 2 roofs lifted · 3 top view
+const PARTS = [
+  { id:'arrive',  len:3.0, from:0, to:1 },
+  { id:'open',    len:3.0, from:1, to:2 },
+  { id:'rise',    len:2.4, from:2, to:3 },
+  { id:'explore', len:1.2, from:3, to:3 },
+  { id:'close',   len:4.5, from:3, to:0 },
+  { id:'end',     len:0.6, from:0, to:0 }
+];
+const $ = s => document.querySelector(s);
+const cv = $('#cv'), ctx = cv.getContext('2d'), world = $('#world'), board = $('#board');
+const clamp = v => Math.min(1, Math.max(0, v));
+const ease = t => t*t*(3-2*t);
+let total = 0, topImg = null;
+PARTS.forEach(p => { p.start = total; total += p.len; });
+const sizeTrack = () => $('#track').style.height = (total+1)*innerHeight + 'px';
+
+// ---------- picture frames ----------
+// The flight is a folder of stills. Files are fetched up front; only frames near the
+// current one stay decoded, and decoding happens off the main thread.
+const SMALL = matchMedia('(max-width:800px)').matches;
+const SEQ = [['tour',391]].map(([dir,n]) => ({ dir, n, blobs:Array(n), bmp:new Map(), busy:new Set() }));
+let dirty = true, loaded = 0, nowFrame = 0;
+const url = (q,i) => `assets/seq${SMALL?'-m':''}/${q.dir}/${String(i+1).padStart(3,'0')}.jpg?v=3`;
+async function fetchAll(){
+  const jobs = [];
+  SEQ.forEach(q => { for(let i=0;i<q.n;i++) jobs.push({ q, i, coarse: i%4===0 || i===q.n-1 }); });
+  const rank = j => j.i === 0 ? -1 : (j.coarse ? 0 : 1000) + Math.abs(j.i - nowFrame);
+  const worker = async () => {
+    while(jobs.length){
+      let best = 0;
+      for(let k=1;k<jobs.length;k++) if(rank(jobs[k]) < rank(jobs[best])) best = k;
+      const { q, i } = jobs.splice(best,1)[0];
+      for(let tries=0; tries<3 && !q.blobs[i]; tries++){
+        try{ const r = await fetch(url(q,i)); if(r.ok) q.blobs[i] = await r.blob(); }catch(e){}
+      }
+      loaded++; dirty = true;
+    }
+  };
+  await Promise.all(Array.from({length:6}, worker));
+}
+function decode(q,i){
+  if(i<0 || i>=q.n || q.bmp.has(i) || q.busy.has(i) || !q.blobs[i]) return;
+  q.busy.add(i);
+  createImageBitmap(q.blobs[i]).then(b => { q.bmp.set(i,b); dirty = true; }).finally(() => q.busy.delete(i));
+}
+function keepAround(q,f){
+  const c = Math.round(f);
+  for(let d=0; d<=12; d++){ decode(q,c+d); decode(q,c-d); }
+  q.bmp.forEach((b,i) => { if(Math.abs(i-c) > 26){ b.close(); q.bmp.delete(i); } });
+}
+function nearest(q,i){
+  for(let d=0; d<q.n; d++){ const b = q.bmp.get(i-d) || q.bmp.get(i+d); if(b) return b; }
+}
+
+// ---------- drawing ----------
+let W = 0, H = 0, DPR = 1, rect = [0,0,0,0];
+function sizeCanvas(){
+  W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2, Math.max(1, 1920/W));
+  cv.width = W*DPR; cv.height = H*DPR; dirty = true;
+}
+const coverRect = (x,y,w,h, r=16/9) => { const k = Math.max(w/r, h); return [x+(w-k*r)/2, y+(h-k)/2, k*r, k]; };
+function put(img, [x,y,w,h], alpha){
+  if(!img || alpha <= 0) return;
+  const k = Math.max(w/img.width, h/img.height), sw = w/k, sh = h/k;
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(img, (img.width-sw)/2, (img.height-sh)/2, sw, sh, x, y, w, h);
+}
+// a position between two stills mixes them, so slow scrolling still moves smoothly
+function drawSeq(q, f, box){
+  keepAround(q,f);
+  const i = Math.floor(f), mix = f - i;
+  put(nearest(q,i), box, 1);
+  if(mix > .02 && q.bmp.get(i+1)) put(q.bmp.get(i+1), box, mix);
+}
+// landscape: the flight fills the screen. Portrait: a tall band while flying, then the
+// whole top view fits across the screen so every room is reachable.
+function boxFor(st){
+  if(W >= H) return coverRect(0,0,W,H);
+  const m = ease(clamp(st-2));
+  const bh = H*.52 + (W*9/16 - H*.52)*m, bw = Math.max(W, bh*16/9);
+  return [(W-bw)/2, H*(.40 + .02*m) - bh/2, bw, bh];
+}
+const grow = ([x,y,w,h], k) => [x - w*(k-1)/2, y - h*(k-1)/2, w*k, h*k];
+// draw the story at position st: the three camera moves are one run of pictures
+function scene(st){
+  rect = boxFor(st);
+  const q = SEQ[0], f = clamp(st/3)*(q.n-1);
+  nowFrame = Math.round(f);
+  ctx.save(); ctx.beginPath(); ctx.rect(...rect); ctx.clip();
+  const sharp = clamp((st-2.94)/.06);       // end on the full-quality top view
+  if(sharp < 1) drawSeq(q, f, rect);
+  put(topImg, rect, sharp);
+  ctx.restore();
+}
+// ---------- page ----------
+let pos = 0, drawnPos = -1, before = performance.now(), roomsOn = false;
+function render(){
+  const p = Math.max(0, Math.min(total - .001, pos));
+  const part = PARTS.find(x => p >= x.start && p < x.start + x.len), t = (p - part.start) / part.len;
+  ctx.setTransform(DPR,0,0,DPR,0,0); ctx.globalAlpha = 1;
+  ctx.fillStyle = '#14110e'; ctx.fillRect(0,0,W,H);
+  const st = part.from + (part.to - part.from)*t;
+  scene(st);
+  const sharp = clamp((st-2.94)/.06);
+  const open = sharp > .9;
+  if(open !== roomsOn){ roomsOn = open; board.style.visibility = open ? 'visible' : 'hidden'; }
+  Object.assign(board.style, { left:rect[0]+'px', top:rect[1]+'px', width:rect[2]+'px', height:rect[3]+'px' });
+  const chips = $('#chips'); chips.style.opacity = sharp; chips.style.visibility = open ? 'visible' : 'hidden';
+
+  const titleA = part.id === 'arrive' ? clamp(1 - t/.2) : part.id === 'end' ? clamp(t/.6) : 0;
+  $('#title').style.opacity = titleA;
+  $('#top b').textContent = titleA > .5 ? '' : 'AK Farmhouse';
+  const hint = part.id === 'arrive' && t < .15 ? 'Scroll to begin' : open && W >= H ? 'Point at a room and click' : '';
+  $('#hint').textContent = hint;
+  window.__farm = { part:part.id, t, pos:p, loaded };
+}
+function frame(now){
+  const dt = Math.min(100, now - before); before = now;
+  // glide toward the scroll position instead of jumping with every wheel step
+  const want = scrollY / innerHeight;
+  pos += (want - pos) * (1 - Math.exp(-dt/140));
+  if(Math.abs(want - pos) < .0008) pos = want;
+  if(pos !== drawnPos || dirty){ drawnPos = pos; dirty = false; render(); }
+  requestAnimationFrame(frame);
+}
+$('#explore').onclick = () => {
+  const to = PARTS.find(p => p.id==='explore').start + .5;
+  pos = to; scrollTo({ top:to * innerHeight, behavior:'instant' });
+};
+
+// ---------- room card: the view flies into the room, then the card opens over it ----------
+const view = $('#view'), pan = $('#pan'), pic = pan.querySelector('img');
+let x = 0, dir = -1, dragging = null, idleAt = 0, raf = 0, opener = null, cur = 0;
+const minX = () => Math.min(0, pan.clientWidth - pic.offsetWidth);
+function place(){ x = Math.max(minX(), Math.min(0, x)); pic.style.transform = `translateX(${x}px)`; }
+function sizePic(){
+  if(!pic.naturalWidth) return;
+  const h = Math.max(pan.clientHeight, pan.clientWidth*1.22*pic.naturalHeight/pic.naturalWidth);
+  pic.style.height = h+'px'; pic.style.top = (pan.clientHeight-h)/2+'px';
+}
+pic.onload = () => { sizePic(); x = minX()/2; place(); };
+function zoomTo(r){
+  const px = rect[0] + rect[2]*r.spot[0]/100, py = rect[1] + rect[3]*r.spot[1]/100, s = 2.4;
+  world.style.transform = `translate(${(W/2-px)*s}px,${(H/2-py)*s}px) scale(${s})`;
+  world.style.transformOrigin = '50% 50%';
+  world.classList.add('zoom');
+}
+function open(i){
+  const r = ROOMS[i]; cur = i;
+  if(!view.classList.contains('on')) opener = document.activeElement;
+  zoomTo(r);
+  view.classList.add('on'); document.body.classList.add('locked');
+  pic.src = r.src; pic.alt = r.name; if(pic.complete) pic.onload();
+  $('#veye').textContent = r.eye; $('#vname').textContent = r.name; $('#vtext').textContent = r.text;
+  [...$('#tabs').children].forEach((b,j) => b.classList.toggle('cur', i===j));
+  $('#tabs').children[i].scrollIntoView({ block:'nearest', inline:'nearest' });
+  idleAt = performance.now() + 1100;
+  cancelAnimationFrame(raf);
+  (function drift(now){
+    if(!dragging && now > idleAt && !matchMedia('(prefers-reduced-motion:reduce)').matches){
+      x += dir * .25; if(x <= minX()) dir = 1; if(x >= 0) dir = -1; place();
+    }
+    raf = requestAnimationFrame(drift);
+  })(performance.now());
+}
+function shut(){
+  view.classList.remove('on'); document.body.classList.remove('locked');
+  world.style.transform = ''; world.classList.remove('zoom');
+  cancelAnimationFrame(raf); opener && opener.focus({preventScroll:true});
+}
+pan.onpointerdown = e => { if(e.target.id === 'close') return; dragging = { px:e.clientX, x }; pan.classList.add('drag'); pan.setPointerCapture(e.pointerId); };
+pan.onpointermove = e => { if(dragging){ x = dragging.x + e.clientX - dragging.px; place(); } };
+pan.onpointerup = pan.onpointercancel = () => { dragging = null; idleAt = performance.now()+2500; pan.classList.remove('drag'); };
+$('#close').onclick = shut;
+view.onclick = e => { if(e.target === view) shut(); };
+addEventListener('keydown', e => {
+  if(!view.classList.contains('on')) return;
+  if(e.key === 'Escape') shut();
+  if(e.key === 'ArrowLeft' || e.key === 'ArrowRight') open((cur + (e.key === 'ArrowLeft' ? -1 : 1) + ROOMS.length) % ROOMS.length);
+});
+
+// ---------- start ----------
+ROOMS.forEach((r,i) => {
+  const s = document.createElement('button');
+  s.className = 'spot'; s.style.left = r.spot[0]+'%'; s.style.top = r.spot[1]+'%';
+  s.innerHTML = `<i></i><span>${r.name}</span>`; s.setAttribute('aria-label', r.name);
+  s.onclick = () => open(i); board.appendChild(s);
+  const b = document.createElement('button');
+  b.textContent = r.name; b.onclick = () => open(i); $('#tabs').appendChild(b);
+  const c = b.cloneNode(true); c.onclick = () => open(i); $('#chips').appendChild(c);
+});
+sizeTrack(); sizeCanvas(); requestAnimationFrame(frame); fetchAll();
+const still = src => fetch(src).then(r => r.blob()).then(createImageBitmap);
+still(TOP).then(b => { topImg = b; dirty = true; });
+let lastW = innerWidth;
+addEventListener('resize', () => {
+  if(innerWidth !== lastW || !matchMedia('(pointer:coarse)').matches){ lastW = innerWidth; sizeTrack(); }
+  sizeCanvas(); if(view.classList.contains('on')){ sizePic(); place(); }
+});
+</script>
+</body>
+</html>
